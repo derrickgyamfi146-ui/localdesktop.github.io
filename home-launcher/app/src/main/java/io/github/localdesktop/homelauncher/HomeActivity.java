@@ -22,35 +22,44 @@ public class HomeActivity extends Activity {
     private static final String DEFAULT_PACKAGE = "io.github.localdesktop";
     private static final String PREFS = "desktop_home";
     private static final String KEY_PACKAGE = "target_package";
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable delayedOpen;
+    private static final String KEY_LAST_HOME = "last_home_press";
     private String targetPackage;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        handleLaunch(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLaunch(intent);
+    }
+
+    private void handleLaunch(Intent intent) {
         targetPackage = getPreferences(MODE_PRIVATE).getString(KEY_PACKAGE, DEFAULT_PACKAGE);
         if (!isInstalled(targetPackage)) targetPackage = null;
-        showHome();
-        if (targetPackage == null) chooseApp();
-        else scheduleOpen();
+        boolean menuIcon = intent != null && intent.getComponent() != null
+            && intent.getComponent().getClassName().equals(getPackageName() + ".LauncherMenu");
+        if (menuIcon) { showMenu(); return; }
+        SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        long now = android.os.SystemClock.elapsedRealtime();
+        long previous = prefs.getLong(KEY_LAST_HOME, -10000);
+        prefs.edit().putLong(KEY_LAST_HOME, now).apply();
+        if (now - previous <= 3000) { showMenu(); return; }
+        if (targetPackage == null) chooseApp(); else openTarget();
     }
 
-    @Override protected void onDestroy() {
-        cancelOpen();
-        super.onDestroy();
-    }
-
-    private void showHome() {
+    private void showMenu() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER);
         page.setPadding(28, 28, 28, 28);
         TextView title = new TextView(this);
-        title.setText("Desktop Home");
+        title.setText("Launcher Menu");
         title.setTextSize(28);
         title.setTypeface(null, Typeface.BOLD);
         page.addView(title);
-        addButton(page, "Open Local Desktop", this::openTarget);
         addButton(page, "All apps", this::showApps);
         addButton(page, "Android Settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         setContentView(page);
@@ -62,17 +71,7 @@ public class HomeActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, 12, 0, 0);
         page.addView(button, params);
-        button.setOnClickListener(view -> { cancelOpen(); action.run(); });
-    }
-
-    private void scheduleOpen() {
-        delayedOpen = this::openTarget;
-        handler.postDelayed(delayedOpen, 3000);
-    }
-
-    private void cancelOpen() {
-        if (delayedOpen != null) handler.removeCallbacks(delayedOpen);
-        delayedOpen = null;
+        button.setOnClickListener(view -> action.run());
     }
 
     private boolean isInstalled(String packageName) {
@@ -82,7 +81,6 @@ public class HomeActivity extends Activity {
     }
 
     private void openTarget() {
-        cancelOpen();
         if (!isInstalled(targetPackage)) { chooseApp(); return; }
         Intent launch = getPackageManager().getLaunchIntentForPackage(targetPackage);
         if (launch != null) startActivity(launch);
@@ -101,7 +99,7 @@ public class HomeActivity extends Activity {
             .setItems(labels, (dialog, which) -> {
                 targetPackage = apps.get(which).activityInfo.packageName;
                 getPreferences(MODE_PRIVATE).edit().putString(KEY_PACKAGE, targetPackage).apply();
-                scheduleOpen();
+                openTarget();
             }).setCancelable(false).show();
     }
 
